@@ -1,9 +1,10 @@
 package types
 
 import (
-	"gorm.io/gorm"
 	"net/http"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 type Car struct {

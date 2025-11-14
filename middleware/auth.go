@@ -11,7 +11,7 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Add your authentication logic here
+		// Api key can be anything
 
 		next.ServeHTTP(w, r)
 	})

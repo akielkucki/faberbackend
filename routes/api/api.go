@@ -26,6 +26,10 @@ func Register(mux *http.ServeMux, middleware func(http.Handler) http.Handler) er
 	if err := router.ServeRoute("/api/car/", mux, carByIDHandler, middleware); err != nil {
 		return err
 	}
+
+	if err := router.ServeRoute("/api/cars/new", mux, createCarHandler, middleware); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -33,6 +37,35 @@ func Register(mux *http.ServeMux, middleware func(http.Handler) http.Handler) er
 func getCarsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(cache.FindAllCarsWithMemCache())
+}
+func createCarHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodPost {
+		var req carRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		car := req.Car
+
+		if err := db.DB.Create(&car).Error; err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// images by urls if provided
+		for idx, url := range req.ImageURLs {
+			if strings.TrimSpace(url) == "" {
+				continue
+			}
+			img := types.CarImage{CarID: car.ID, URL: url, Order: idx}
+			if e := db.DB.Create(&img).Error; e != nil {
+				log.Printf("failed to insert image for car %d: %v", car.ID, e)
+			}
+		}
+		// invalidate cache of cars list
+		cache.InvalidateCache("all_cars")
+		json.NewEncoder(w).Encode(map[string]uint{"id": car.ID})
+	}
 }
 
 type imageCreateReq struct {
@@ -112,32 +145,7 @@ func carByIDHandler(w http.ResponseWriter, r *http.Request) {
 	id := uint(id64)
 
 	switch r.Method {
-	case http.MethodPost:
-		var req carRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		car := req.Car
-		// enforce path id
-		car.ID = id
-		if err := db.DB.Create(&car).Error; err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		// images by urls if provided
-		for idx, url := range req.ImageURLs {
-			if strings.TrimSpace(url) == "" {
-				continue
-			}
-			img := types.CarImage{CarID: car.ID, URL: url, Order: idx}
-			if e := db.DB.Create(&img).Error; e != nil {
-				log.Printf("failed to insert image for car %d: %v", car.ID, e)
-			}
-		}
-		// invalidate cache of cars list
-		cache.InvalidateCache("all_cars")
-		json.NewEncoder(w).Encode(map[string]uint{"id": car.ID})
+
 	case http.MethodPatch:
 		var req carRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
